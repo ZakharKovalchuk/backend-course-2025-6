@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Register Inventory</title>
+</head>
+<body>
+    <h1>Register New Item</h1>
+    <form action="/register" method="POST" enctype="multipart/form-data">
+        <label>Name (Required): <input type="text" name="inventory_name" required></label><br><br>
+        <label>Description: <input type="text" name="description"></label><br><br>
+        <label>Photo: <input type="file" name="photo" accept="image/jpeg"></label><br><br>
+        <button type="submit">Register</button>
+    </form>
+</body>
+</html>

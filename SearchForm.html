@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Search Inventory</title>
+</head>
+<body>
+    <h1>Search Item by ID</h1>
+    <form action="/search" method="POST" enctype="application/x-www-form-urlencoded">
+        <label>Serial Number (ID): <input type="text" name="id" required></label><br><br>
+        <label>Add photo link to description? 
+            <input type="checkbox" name="has_photo">
+        </label><br><br>
+        <button type="submit">Search</button>
+    </form>
+</body>
+</html>
