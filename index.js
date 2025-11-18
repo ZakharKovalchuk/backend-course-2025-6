@@ -8,32 +8,30 @@ const swaggerJsdoc = require('swagger-jsdoc');
 
 // --- 1. Налаштування Commander (CLI аргументи) ---
 program
-  .requiredOption('-h, --host <type>', 'Server address')
+  .requiredOption('-H, --host <type>', 'Server address') // Виправлено на велику літеру -H
   .requiredOption('-p, --port <number>', 'Server port')
   .requiredOption('-c, --cache <path>', 'Cache directory path');
 
 program.parse(process.argv);
 const options = program.opts();
 
-// --- 2. Підготовка директорії для кешу (фото) ---
+// --- 2. Підготовка директорії для кешу ---
 const cacheDir = path.resolve(options.cache);
 if (!fs.existsSync(cacheDir)) {
   fs.mkdirSync(cacheDir, { recursive: true });
   console.log(`Created cache directory: ${cacheDir}`);
 }
 
-// --- 3. Налаштування Express та Middleware ---
+// --- 3. Налаштування Express та Multer ---
 const app = express();
 app.use(express.json());
-app.use(express.urlencoded({ extended: true })); // Для x-www-form-urlencoded
+app.use(express.urlencoded({ extended: true }));
 
-// Налаштування Multer для збереження фото
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
     cb(null, cacheDir);
   },
   filename: function (req, file, cb) {
-    // Генеруємо унікальне ім'я файлу: id-timestamp.ext
     const ext = path.extname(file.originalname);
     const filename = `${Date.now()}${ext}`;
     cb(null, filename);
@@ -51,20 +49,21 @@ const swaggerOptions = {
     info: {
       title: 'Inventory API',
       version: '1.0.0',
-      description: 'Лабораторна робота №6: Сервіс інвентаризації',
+      description: 'Lab 6 Inventory Service',
     },
     servers: [
       { url: `http://${options.host}:${options.port}` }
     ],
   },
-  apis: ['./index.js'], // Шлях до цього файлу для зчитування документації
+  apis: ['./index.js'], 
 };
+
 const swaggerDocs = swaggerJsdoc(swaggerOptions);
 app.use('/docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
 
-// --- 5. Ендпоінти (Routes) ---
+// --- 5. Ендпоінти ---
 
-// 1. Статичні файли (HTML форми)
+// HTML Форми
 app.get('/RegisterForm.html', (req, res) => res.sendFile(path.join(__dirname, 'RegisterForm.html')));
 app.get('/SearchForm.html', (req, res) => res.sendFile(path.join(__dirname, 'SearchForm.html')));
 
@@ -72,37 +71,36 @@ app.get('/SearchForm.html', (req, res) => res.sendFile(path.join(__dirname, 'Sea
  * @swagger
  * /register:
  * post:
- * summary: Реєстрація нового пристрою
- * consumes:
- * - multipart/form-data
- * parameters:
- * - in: formData
- * name: inventory_name
- * required: true
+ * summary: Register a new item
+ * requestBody:
+ * content:
+ * multipart/form-data:
+ * schema:
+ * type: object
+ * properties:
+ * inventory_name:
  * type: string
- * - in: formData
- * name: description
+ * description:
  * type: string
- * - in: formData
- * name: photo
- * type: file
+ * photo:
+ * type: string
+ * format: binary
  * responses:
  * 201:
  * description: Created
  * 400:
- * description: Bad Request (missing name)
+ * description: Bad Request
  */
 app.post('/register', upload.single('photo'), (req, res) => {
   const { inventory_name, description } = req.body;
 
   if (!inventory_name) {
-    // Якщо фото завантажилось, але ім'я немає - видаляємо фото (optional cleanup)
     if (req.file) fs.unlinkSync(req.file.path);
     return res.status(400).send('Inventory name is required');
   }
 
   const newItem = {
-    id: Date.now().toString(), // Простий ID
+    id: Date.now().toString(),
     name: inventory_name,
     description: description || '',
     photo: req.file ? req.file.filename : null
@@ -116,13 +114,18 @@ app.post('/register', upload.single('photo'), (req, res) => {
  * @swagger
  * /inventory:
  * get:
- * summary: Отримати список всіх речей
+ * summary: Get all inventory items
  * responses:
  * 200:
- * description: List of inventory
+ * description: List of items
+ * content:
+ * application/json:
+ * schema:
+ * type: array
+ * items:
+ * type: object
  */
 app.get('/inventory', (req, res) => {
-  // Додаємо повне посилання на фото
   const response = inventory.map(item => ({
     ...item,
     photoUrl: item.photo ? `http://${options.host}:${options.port}/inventory/${item.id}/photo` : null
@@ -134,16 +137,17 @@ app.get('/inventory', (req, res) => {
  * @swagger
  * /inventory/{id}:
  * get:
- * summary: Отримати річ за ID
+ * summary: Get item by ID
  * parameters:
  * - in: path
  * name: id
- * required: true
  * schema:
  * type: string
+ * required: true
+ * description: ID of the item
  * responses:
  * 200:
- * description: Item found
+ * description: Item data
  * 404:
  * description: Not found
  */
@@ -158,7 +162,33 @@ app.get('/inventory/:id', (req, res) => {
   res.json(response);
 });
 
-// PUT /inventory/:id - Оновлення імені або опису
+/**
+ * @swagger
+ * /inventory/{id}:
+ * put:
+ * summary: Update item name or description
+ * parameters:
+ * - in: path
+ * name: id
+ * schema:
+ * type: string
+ * required: true
+ * requestBody:
+ * content:
+ * application/json:
+ * schema:
+ * type: object
+ * properties:
+ * name:
+ * type: string
+ * description:
+ * type: string
+ * responses:
+ * 200:
+ * description: Updated
+ * 404:
+ * description: Not found
+ */
 app.put('/inventory/:id', (req, res) => {
   const item = inventory.find(i => i.id === req.params.id);
   if (!item) return res.status(404).send('Not Found');
@@ -170,14 +200,29 @@ app.put('/inventory/:id', (req, res) => {
   res.json(item);
 });
 
-// DELETE /inventory/:id
+/**
+ * @swagger
+ * /inventory/{id}:
+ * delete:
+ * summary: Delete an item
+ * parameters:
+ * - in: path
+ * name: id
+ * schema:
+ * type: string
+ * required: true
+ * responses:
+ * 200:
+ * description: Deleted
+ * 404:
+ * description: Not found
+ */
 app.delete('/inventory/:id', (req, res) => {
   const index = inventory.findIndex(i => i.id === req.params.id);
   if (index === -1) return res.status(404).send('Not Found');
 
   const [deletedItem] = inventory.splice(index, 1);
   
-  // Видаляємо фізичний файл фото, якщо він був
   if (deletedItem.photo) {
     const photoPath = path.join(cacheDir, deletedItem.photo);
     if (fs.existsSync(photoPath)) fs.unlinkSync(photoPath);
@@ -194,20 +239,43 @@ app.get('/inventory/:id/photo', (req, res) => {
   const photoPath = path.join(cacheDir, item.photo);
   if (!fs.existsSync(photoPath)) return res.status(404).send('Photo file missing');
 
-  // Встановлюємо хедер
   res.setHeader('Content-Type', 'image/jpeg');
   res.sendFile(photoPath);
 });
 
-// PUT Photo (оновлення фото)
+/**
+ * @swagger
+ * /inventory/{id}/photo:
+ * put:
+ * summary: Update item photo
+ * parameters:
+ * - in: path
+ * name: id
+ * schema:
+ * type: string
+ * required: true
+ * requestBody:
+ * content:
+ * multipart/form-data:
+ * schema:
+ * type: object
+ * properties:
+ * photo:
+ * type: string
+ * format: binary
+ * responses:
+ * 200:
+ * description: Photo updated
+ * 404:
+ * description: Not found
+ */
 app.put('/inventory/:id/photo', upload.single('photo'), (req, res) => {
   const item = inventory.find(i => i.id === req.params.id);
   if (!item) {
-    if (req.file) fs.unlinkSync(req.file.path); // cleanup
+    if (req.file) fs.unlinkSync(req.file.path);
     return res.status(404).send('Not Found');
   }
 
-  // Видаляємо старе фото
   if (item.photo) {
     const oldPath = path.join(cacheDir, item.photo);
     if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
@@ -221,9 +289,28 @@ app.put('/inventory/:id/photo', upload.single('photo'), (req, res) => {
   }
 });
 
-// POST /search
+/**
+ * @swagger
+ * /search:
+ * post:
+ * summary: Search item by ID
+ * requestBody:
+ * content:
+ * application/x-www-form-urlencoded:
+ * schema:
+ * type: object
+ * properties:
+ * id:
+ * type: string
+ * has_photo:
+ * type: string
+ * responses:
+ * 200:
+ * description: Item found
+ * 404:
+ * description: Not found
+ */
 app.post('/search', (req, res) => {
-  // req.body приходить з форми x-www-form-urlencoded
   const { id, has_photo } = req.body;
   
   const item = inventory.find(i => i.id === id);
@@ -231,25 +318,18 @@ app.post('/search', (req, res) => {
 
   let response = { ...item };
   
-  // Логіка з прапорцем: якщо has_photo 'on' або true, додаємо лінк в опис (як вимагає завдання)
-  // Завдання: "дає змогу додати до опису пристрою посилання на його фото"
   if (has_photo && item.photo) {
-     const photoLink = ` http://${options.host}:${options.port}/inventory/${item.id}/photo`;
+     const photoLink = `http://${options.host}:${options.port}/inventory/${item.id}/photo`;
      response.description += ` [Photo: ${photoLink}]`;
   }
 
   res.json(response);
 });
 
-// Обробка 405 Method Not Allowed для невизначених методів
-// Це спрощена реалізація. Express за замовчуванням повертає 404 для неіснуючих шляхів.
-// Щоб повернути 405 для існуючого шляху, але невірного методу, треба чіпляти .all() до кожного роута.
-// Для цілей лабораторної часто достатньо глобального хендлера помилок або просто 404.
 app.use((req, res) => {
   res.status(404).send('Not Found');
 });
 
-// --- Запуск сервера ---
 app.listen(options.port, options.host, () => {
   console.log(`Server is running at http://${options.host}:${options.port}`);
   console.log(`Swagger docs at http://${options.host}:${options.port}/docs`);
